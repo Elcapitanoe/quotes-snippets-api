@@ -2,12 +2,38 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+export interface QuoteRecord {
+  id: string;
+  from: string;
+  quote: string;
+}
+
+export interface DuplicateGroup {
+  quote: string;
+  sourceIds: string[];
+}
+
+export interface QuoteDataset {
+  quotes: QuoteRecord[];
+  sourceCount: number;
+  duplicateGroups: DuplicateGroup[];
+  duplicateCount: number;
+}
+
+interface ParsedQuoteSource {
+  sourceId: string;
+  author: string;
+  quote: string;
+}
+
+type OutputFilename = 'quotes.json' | 'quotes.min.json' | 'data.log';
+
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const ASSETS_DIR = resolve(ROOT, 'assets');
 const DATA_DIR = resolve(ROOT, 'data');
-const OUTPUT_FILES = ['quotes.json', 'quotes.min.json', 'data.log'];
+const OUTPUT_FILES: readonly OutputFilename[] = ['quotes.json', 'quotes.min.json', 'data.log'];
 
-function parseQuoteLine(line, filename, lineNumber) {
+function parseQuoteLine(line: string, filename: string, lineNumber: number): ParsedQuoteSource {
   const firstSeparator = line.indexOf('|');
   const secondSeparator = line.indexOf('|', firstSeparator + 1);
 
@@ -26,7 +52,7 @@ function parseQuoteLine(line, filename, lineNumber) {
   return { sourceId, author, quote };
 }
 
-export function createQuoteDataset(assetsDirectory = ASSETS_DIR) {
+export function createQuoteDataset(assetsDirectory: string = ASSETS_DIR): QuoteDataset {
   const files = readdirSync(assetsDirectory)
     .filter((filename) => filename.endsWith('.txt'))
     .sort();
@@ -35,8 +61,8 @@ export function createQuoteDataset(assetsDirectory = ASSETS_DIR) {
     throw new Error(`No .txt quote files found in ${assetsDirectory}`);
   }
 
-  const quotes = [];
-  const quotesByText = new Map();
+  const quotes: QuoteRecord[] = [];
+  const quotesByText = new Map<string, DuplicateGroup>();
   let sourceCount = 0;
 
   for (const filename of files) {
@@ -56,7 +82,7 @@ export function createQuoteDataset(assetsDirectory = ASSETS_DIR) {
         continue;
       }
 
-      const quote = {
+      const quote: QuoteRecord = {
         id: String(quotes.length + 1).padStart(6, '0'),
         from: source.author,
         quote: source.quote,
@@ -86,7 +112,7 @@ export function createQuoteDataset(assetsDirectory = ASSETS_DIR) {
   };
 }
 
-export function serializeQuoteDataset(dataset) {
+export function serializeQuoteDataset(dataset: QuoteDataset): Record<OutputFilename, string> {
   const pretty = `${JSON.stringify(dataset.quotes, null, 2)}\n`;
   const minified = `${JSON.stringify(dataset.quotes)}\n`;
   const logLines = [
@@ -111,18 +137,18 @@ export function serializeQuoteDataset(dataset) {
   };
 }
 
-function run() {
+function run(): void {
   const dataset = createQuoteDataset();
   const outputs = serializeQuoteDataset(dataset);
   const checkOnly = process.argv.includes('--check');
-  const staleFiles = [];
+  const staleFiles: OutputFilename[] = [];
 
   for (const filename of OUTPUT_FILES) {
     const outputPath = resolve(DATA_DIR, filename);
     const generated = outputs[filename];
 
     if (checkOnly) {
-      let current;
+      let current: string | null;
       try {
         current = readFileSync(outputPath, 'utf8');
       } catch {

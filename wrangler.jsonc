@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "quotes-snippets-api",
-  "main": "./api/quotes.js",
+  "main": "./api/quotes.ts",
   "compatibility_date": "2026-10-16",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {

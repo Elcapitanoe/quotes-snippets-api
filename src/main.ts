@@ -1,122 +1,156 @@
-interface Quote {
-  id: string
-  from: string
-  quote: string
-  responseTime?: string
+import './styles.css';
+
+interface QuoteResponse {
+  id: string;
+  from: string;
+  quote: string;
+  responseTime: string;
 }
 
-class QuotesApp {
-  private readonly apiUrl = 'https://quotes.domiadi.com/api'
+type ApiStatusState = 'pending' | 'online' | 'error';
 
-  constructor() {
-    this.init()
+function requireElement<T extends HTMLElement>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) {
+    throw new Error(`Missing required DOM element: ${selector}`);
+  }
+  return element;
+}
+
+const API_ENDPOINT = new URL('/api', window.location.origin).toString();
+const endpoint = requireElement<HTMLElement>('#endpoint');
+const secondaryEndpoint = requireElement<HTMLElement>('#endpoint-secondary');
+const quoteText = requireElement<HTMLElement>('#quote-text');
+const quoteAuthor = requireElement<HTMLElement>('#quote-author');
+const quoteId = requireElement<HTMLElement>('#quote-id');
+const apiStatus = requireElement<HTMLElement>('#api-status');
+const refreshButton = requireElement<HTMLButtonElement>('#refresh-quote');
+const responseSample = requireElement<HTMLElement>('#response-sample');
+const toast = requireElement<HTMLElement>('#toast');
+
+let toastTimeout: number | undefined;
+
+endpoint.textContent = API_ENDPOINT;
+secondaryEndpoint.textContent = API_ENDPOINT;
+
+function setApiStatus(message: string, state: ApiStatusState = 'pending'): void {
+  const dotClass = state === 'online'
+    ? ''
+    : state === 'error'
+      ? ' status-dot-error'
+      : ' status-dot-muted';
+
+  apiStatus.classList.toggle('is-error', state === 'error');
+  apiStatus.replaceChildren();
+
+  const dot = document.createElement('span');
+  dot.className = `status-dot${dotClass}`;
+  dot.setAttribute('aria-hidden', 'true');
+  apiStatus.append(dot, document.createTextNode(` ${message}`));
+}
+
+function isQuoteResponse(value: unknown): value is QuoteResponse {
+  if (value === null || typeof value !== 'object') {
+    return false;
   }
 
-  private init(): void {
-    this.createHTML()
-    this.loadInitialQuote()
-  }
+  const record = value as Record<string, unknown>;
+  return typeof record.id === 'string'
+    && typeof record.from === 'string'
+    && typeof record.quote === 'string'
+    && typeof record.responseTime === 'string';
+}
 
-  private createHTML(): void {
-    document.title = 'Random Quotes API'
-    
-    const favicon = document.createElement('link')
-    favicon.rel = 'icon'
-    favicon.type = 'image/png'
-    favicon.href = '/quotes.png'
-    document.head.appendChild(favicon)
+async function loadQuote(): Promise<void> {
+  refreshButton.disabled = true;
+  refreshButton.setAttribute('aria-busy', 'true');
+  setApiStatus('Requesting a quote');
 
-    const style = document.createElement('style')
-    style.textContent = `
-      body {
-        font-family: 'Segoe UI', Tahoma, sans-serif;
-        max-width: 720px;
-        margin: 60px auto;
-        padding: 0 24px;
-        line-height: 1.6;
-        background: #000000;
-        color: #f5f5f5;
-      }
-      h1 { font-size: 2em; margin-bottom: 0.2em; }
-      code {
-        background: #171717;
-        padding: 4px 8px;
-        border-radius: 6px;
-        font-family: monospace;
-      }
-      pre {
-        background: #0a0a0a;
-        padding: 12px;
-        border-radius: 6px;
-        overflow-x: auto;
-      }
-      a { color: #f5f5f5; text-decoration: none; }
-      a:hover { text-decoration: underline; }
-      footer {
-        margin-top: 48px;
-        font-size: 0.9em;
-        color: #a3a3a3;
-      }
-    `
-    document.head.appendChild(style)
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
 
-    document.body.innerHTML = `
-      <h1>Random Quotes API</h1>
-      <p>A lightweight public API that delivers random inspirational quotes in JSON format.</p>
+  try {
+    const response = await fetch(API_ENDPOINT, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
 
-      <h2>API Endpoint</h2>
-      <p><code>GET ${this.apiUrl}</code></p>
-
-      <h2>Sample Response</h2>
-      <pre>{
-  "id": "000001",
-  "from": "Albert Einstein",
-  "quote": "Imagination is more important than knowledge.",
-  "responseTime": "1.100ms"
-}</pre>
-
-      <h2>How to Use</h2>
-      <ul>
-        <li>Send a <strong>GET</strong> request to the API URL above</li>
-        <li>Receive one random quote per request in JSON format</li>
-        <li>No authentication or API key required</li>
-      </ul>
-
-      <h2>How to Contribute Quotes</h2>
-      <p>Fork this <a href="https://github.com/Elcapitanoe/quotes-snippets-api" target="_blank">repository on GitHub</a> and submit a Pull Request with your quotes file.</p>
-      <ul>
-        <li>Check the last used ID in the <code>/assets</code> folder</li>
-        <li>Create a file: <code>(number)-quotes.txt</code></li>
-        <li>Use this format per line: <code>ID|Full Name|Your Quote</code></li>
-      </ul>
-      <p>Rules:</p>
-      <ul>
-        <li>Name must contain at least 2 words</li>
-        <li>Quotes must be in English and at least 5 words</li>
-        <li>One quote per line only</li>
-      </ul>
-
-      <footer>
-        &copy; 2025 <a href="https://domiadi.com" target="_blank">Domi Adiwijaya</a>
-      </footer>
-    `
-  }
-
-  private async loadInitialQuote(): Promise<void> {
-    try {
-      const response = await fetch(this.apiUrl)
-      if (response.ok) {
-        const quote: Quote = await response.json()
-        console.log('Sample quote loaded:', quote)
-      }
-    } catch (error) {
-      console.log('Quote loading failed (expected in development):', error)
+    if (!response.ok) {
+      throw new Error(`API returned ${response.status}`);
     }
+
+    const result: unknown = await response.json();
+    if (!isQuoteResponse(result)) {
+      throw new Error('Unexpected API response');
+    }
+
+    quoteText.textContent = result.quote;
+    quoteAuthor.textContent = result.from;
+    quoteId.textContent = `#${result.id}`;
+    responseSample.textContent = JSON.stringify(result, null, 2);
+    setApiStatus(`API online · ${result.responseTime}`, 'online');
+  } catch {
+    setApiStatus('API unavailable · try again', 'error');
+  } finally {
+    window.clearTimeout(timeout);
+    refreshButton.disabled = false;
+    refreshButton.removeAttribute('aria-busy');
   }
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => new QuotesApp())
-} else {
-  new QuotesApp()
+function showToast(message: string): void {
+  window.clearTimeout(toastTimeout);
+  toast.textContent = message;
+  toast.classList.add('is-visible');
+  toastTimeout = window.setTimeout(() => {
+    toast.classList.remove('is-visible');
+  }, 2200);
 }
+
+async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  const temporaryInput = document.createElement('textarea');
+  temporaryInput.value = text;
+  temporaryInput.setAttribute('readonly', '');
+  temporaryInput.className = 'clipboard-fallback';
+  document.body.append(temporaryInput);
+  temporaryInput.select();
+
+  const copied = document.execCommand('copy');
+  temporaryInput.remove();
+  if (!copied) {
+    throw new Error('Clipboard copy is unavailable');
+  }
+}
+
+document.querySelectorAll<HTMLButtonElement>('[data-copy-target]').forEach((button) => {
+  button.addEventListener('click', async () => {
+    const targetId = button.dataset.copyTarget;
+    if (!targetId) {
+      return;
+    }
+
+    const target = document.getElementById(targetId);
+    if (!target) {
+      return;
+    }
+
+    try {
+      await copyText(target.textContent?.trim() ?? '');
+      showToast('Copied to clipboard');
+    } catch {
+      showToast('Could not copy. Select the text and copy it manually.');
+    }
+  });
+});
+
+refreshButton.addEventListener('click', () => {
+  void loadQuote();
+});
+
+void loadQuote();
